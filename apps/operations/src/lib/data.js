@@ -1,9 +1,9 @@
 export const bi = (ar, en) => ({ ar, en });
 export const channels = ['whatsapp', 'instagram', 'messenger', 'courier', 'workshop', 'email'];
-export const orderStates = ['new', 'design', 'approval', 'production', 'ready', 'shipped', 'delivered', 'hold', 'cancelled'];
+export const orderStates = ['new', 'design', 'approval', 'production', 'ready', 'shipped', 'delivered', 'hold', 'cancelled', 'unverified'];
 export const taskStates = ['todo', 'progress', 'waiting', 'done'];
-export const paymentStates = ['paid', 'pending', 'partial', 'cod'];
-export const shippingStates = ['not_ready', 'ready', 'shipped', 'delivered', 'exception'];
+export const paymentStates = ['paid', 'pending', 'partial', 'cod', 'unknown'];
+export const shippingStates = ['not_ready', 'ready', 'shipped', 'delivered', 'exception', 'unknown'];
 export const evidenceStates = ['confirmed', 'assumption', 'outdated'];
 export const draftStates = ['draft', 'pending', 'approved', 'rejected'];
 

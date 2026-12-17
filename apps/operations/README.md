@@ -1,6 +1,6 @@
 # Beyond Operations · React + Vite
 
-Mobile-first Arabic/English workspace for Beyond Style and Beyond Connect. React 19.3.1, Vite 8.4.4, private cloud API, durable records, uploads and exact-revision approvals. Initial data is synthetic. No customer messages, publishing, payments or store/price changes are executed.
+Mobile-first Arabic/English workspace for Beyond Style and Beyond Connect. React 19.3.1, Vite 8.4.4, private cloud API, durable records, uploads and exact-revision approvals. New workspaces start with synthetic data. The owner’s private hosted workspace can display sanitized, dated master snapshots, the original Beyond Style logo and internal follow-up bots. No customer messages, publishing, payments or store/price changes are executed.
 
 Private hosted site: https://beyond-operations-zaian.zo698.chatgpt.site
 
@@ -29,7 +29,7 @@ A local standalone server has a separate SQLite database. It does not synchroniz
 
 ## AI and integrations
 
-Hermes/Ollama is the preferred future execution path. OpenAI setup awaits the secure credential decision. No model execution or live provider failover is active in this release; the interface reports disconnected status. Never put secrets in a `VITE_` variable, source code, GitHub, browser storage or chat. External messaging and commerce accounts are also disconnected.
+Hermes/Ollama is the preferred future execution path. OpenAI setup awaits the secure credential decision. No model execution or live provider failover is active in this release; the interface reports disconnected status. Never put secrets in a `VITE_` variable, source code, GitHub, browser storage or chat. Internal follow-up, data-quality and reconciliation bots use deterministic rules to prepare unapproved drafts. External messaging accounts are not active; Noon and Shopify records come from the dated master, not live APIs. See [source sync and bot contract](docs/SOURCE_SYNC.md).
 
 Files up to 20 MB can be stored and downloaded. Supported formats: PDF, PNG/JPEG/WebP, DOCX/XLSX, TXT/MD/CSV/JSON. Files are not automatically analyzed or shared with AI. Import/export uses the prior version-1 JSON schema. The previous browser-local copy can be downloaded from Data & channels when found on the same browser/origin.
 

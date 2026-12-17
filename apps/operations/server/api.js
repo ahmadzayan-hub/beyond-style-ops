@@ -1,4 +1,5 @@
 import {validateData, transitionDraft} from '../src/lib/core.js';
+import {sourceRoutes} from './sources.js';
 const collections=['orders','threads','tasks','drafts','templates'];
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 const fail=(code,status=400)=>Object.assign(new Error(code),{status});
@@ -11,7 +12,7 @@ export async function readWorkspace(db){
  for(const c of collections)data[c]=records.results.filter(r=>r.collection===c).map(r=>JSON.parse(r.body));
  return {revision:meta.revision,data};
 }
-export async function writeWorkspace(db,input,expected,operation,actor,{decision=false,initialize=false,restore=false,fingerprint:providedFingerprint=null}={}){
+export async function writeWorkspace(db,input,expected,operation,actor,{decision=false,initialize=false,restore=false,sourceUpdate=false,fingerprint:providedFingerprint=null,extraStatements=null}={}){
  if(!Number.isInteger(expected)||expected<0)throw fail('revision_required',428);
  if(!/^[\w-]{8,100}$/.test(operation??''))throw fail('operation_id_required');
  const data=validateData(input);data.audit=[];
@@ -22,6 +23,12 @@ export async function writeWorkspace(db,input,expected,operation,actor,{decision
  if(previous.revision!==expected)throw fail('conflict',409);
  if(initialize&&previous.data)throw fail('already_initialized',409);
  const oldDrafts=previous.data?.drafts??[];
+ if(!sourceUpdate&&previous.data?.meta.mode==='real'){
+  if(data.meta.mode!=='real')throw fail('source_mode_locked',403);
+  for(const c of ['orders','tasks','templates'])for(const old of previous.data[c].filter(x=>x.sourceRef?.readOnly)){
+   const current=data[c].find(x=>x.id===old.id);if(JSON.stringify(current)!==JSON.stringify(old))throw fail('master_record_read_only',403);
+  }
+ }
  for(const d of data.drafts){
   const old=oldDrafts.find(x=>x.id===d.id);
   if(restore){d.status='draft';d.decision=null;d.revision=(old?.revision??d.revision)+1;continue;}
@@ -44,8 +51,9 @@ export async function writeWorkspace(db,input,expected,operation,actor,{decision
    if(body!==JSON.stringify(old.find(x=>x.id===record.id))||old[i]?.id!==record.id)statements.push(db.prepare(`INSERT INTO records(collection,id,body,position) SELECT ?,?,?,? WHERE ${condition} ON CONFLICT(collection,id) DO UPDATE SET body=excluded.body,position=excluded.position`).bind(c,record.id,body,i,operation));
   });
  }
+ if(extraStatements)statements.push(...extraStatements({db,condition,operation,next,previous}));
  if(statements.length>450)throw fail('change_too_large',413);
- const action=decision?'decision_recorded':restore?'workspace_restored':initialize?'workspace_initialized':'workspace_updated';
+ const action=decision?'decision_recorded':sourceUpdate?'master_snapshot_imported':restore?'workspace_restored':initialize?'workspace_initialized':'workspace_updated';
  const changed=collections.flatMap(c=>data[c].filter(row=>JSON.stringify(row)!==JSON.stringify(previous.data?.[c]?.find(old=>old.id===row.id))).map(row=>row.id));
  const reviewed=decision?data.drafts.find(d=>['approved','rejected'].includes(d.status)&&JSON.stringify(d)!==JSON.stringify(oldDrafts.find(old=>old.id===d.id))):null;
  const detail=JSON.stringify({ar:`حفظ السجل الداخلي (${changed.slice(0,12).join('، ')}). لم ينفذ أي إجراء خارجي.`,en:`Workspace records saved (${changed.slice(0,12).join(', ')}). No external action executed.`,...(reviewed?{review:{id:reviewed.id,revision:reviewed.revision,text:reviewed.text,status:reviewed.status,decision:reviewed.decision}}:{})});
@@ -75,6 +83,7 @@ export async function api(request,env){
   if(path==='/api/health')return json({storage:env.DB?'central':'unavailable',files:!!env.BUCKET,mode:env.LOCAL?'local':'cloud',framework:'React + Vite',ai:'not_connected',repository:'ahmadzayan-hub/beyond-style-ops'});
   if(!env.DB)throw fail('storage_unavailable',503);
   const actor=(request.headers.get('oai-authenticated-user-full-name')||request.headers.get('oai-authenticated-user-email')||'Owner (private workspace)').slice(0,160);
+  if(path.startsWith('/api/sources')||path==='/api/catalogue'||path.startsWith('/api/bots/')){const result=await sourceRoutes(request,env,{json,digest,readWorkspace,writeWorkspace,actor});if(result)return result;}
   if(path==='/api/workspace'&&request.method==='GET')return json(await readWorkspace(env.DB));
   if(['/api/workspace','/api/workspace/initialize','/api/workspace/restore','/api/decisions'].includes(path)&&['POST','PUT'].includes(request.method)){
    if(Number(request.headers.get('content-length')||0)>5*1024*1024)throw fail('payload_too_large',413);

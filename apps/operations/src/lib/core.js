@@ -1,14 +1,17 @@
 import {channels,orderStates,taskStates,paymentStates,shippingStates,evidenceStates,draftStates,bi} from './data.js';
 export const uid = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2)}`;
 export const localText = (v,lang='ar') => typeof v==='object'&&v!==null ? (v[lang] || v.en || v.ar || '') : String(v??'');
-export const isOpen = o => !['delivered','cancelled'].includes(o.status);
-export const isOverdue = (x,now=new Date()) => new Date(x.due).getTime()<now.getTime();
+export const isOpen = o => !o.closed&&!['delivered','cancelled'].includes(o.status);
+export const isOverdue = (x,now=new Date()) => !!x.due&&Number.isFinite(Date.parse(x.due))&&Date.parse(x.due)<now.getTime();
+export const amountDue = o => Number.isFinite(o.total)&&Number.isFinite(o.paid)?Math.max(0,o.total-o.paid):null;
 export const byBrand = (rows,brand) => brand==='all'?rows:rows.filter(x=>x.brand===brand);
 export const matches = (item,q) => !q || JSON.stringify(item).normalize('NFKC').toLocaleLowerCase().includes(q.normalize('NFKC').trim().toLocaleLowerCase());
 export function stats(state,brand='all',now=new Date()) {
   const orders=byBrand(state.orders,brand), threads=byBrand(state.threads,brand).filter(t=>t.status!=='resolved'), tasks=byBrand(state.tasks,brand);
   const active=orders.filter(isOpen);
-  return {open:active.length, replies:threads.length, overdue:threads.filter(t=>isOverdue(t,now)).length, outstanding:orders.filter(o=>o.status!=='cancelled').reduce((sum,o)=>sum+Math.max(0,o.total-o.paid),0), approvals:byBrand(state.drafts,brand).filter(d=>d.status==='pending').length, completed:tasks.filter(t=>t.status==='done').length, tasks:tasks.length, ready:orders.filter(o=>o.shipping==='ready').length, exceptions:orders.filter(o=>o.shipping==='exception').length};
+  const result={open:active.length, replies:threads.length, overdue:threads.filter(t=>isOverdue(t,now)).length, outstanding:orders.filter(o=>o.status!=='cancelled'&&o.recordKind!=='lead').reduce((sum,o)=>sum+(amountDue(o)??0),0), approvals:byBrand(state.drafts,brand).filter(d=>d.status==='pending').length, completed:tasks.filter(t=>t.status==='done').length, tasks:tasks.length, ready:orders.filter(o=>o.shipping==='ready').length, exceptions:orders.filter(o=>o.shipping==='exception').length};
+  if(state.meta.mode==='real'){result.unknownTotals=orders.filter(o=>!Number.isFinite(o.total)).length;result.unverified=active.filter(o=>o.recordKind==='lead').length;result.overdueOrders=active.filter(o=>isOverdue(o,now)).length;}
+  return result;
 }
 export function log(state,action,entity,detail,actor='Zaian') {
   state.audit.push({id:uid('AU'),at:new Date().toISOString(),actor,action,entity,detail});
@@ -50,7 +53,7 @@ export function fillTemplate(template,thread,order,lang) {return localText(templ
 
 export function validateData(raw) {
   const err=code=>{throw new Error(code);};
-  if(!raw||typeof raw!=='object'||raw.version!==1||!raw.meta||!['synthetic','imported'].includes(raw.meta.mode))err('invalid_schema');
+  if(!raw||typeof raw!=='object'||raw.version!==1||!raw.meta||!['synthetic','imported','real'].includes(raw.meta.mode))err('invalid_schema');
   const arrays=['orders','threads','tasks','drafts','templates','audit'];
   for(const key of arrays){if(!Array.isArray(raw[key])||raw[key].length>10000)err('invalid_schema');}
   const date=x=>typeof x==='string'&&Number.isFinite(Date.parse(x));
@@ -63,8 +66,9 @@ export function validateData(raw) {
   const oids=new Set(raw.orders.map(x=>x.id)),tids=new Set(raw.threads.map(x=>x.id));
   const external=new Set();
   for(const o of raw.orders){
-    if(!orderStates.includes(o.status)||!paymentStates.includes(o.payment)||!shippingStates.includes(o.shipping)||!['shopify','noon','manual'].includes(o.platform)||!text(o.customer)||!text(o.product)||!text(o.notes)||!str(o.material)||!str(o.owner)||!date(o.due)||!date(o.createdAt)||!['normal','high','urgent'].includes(o.priority)||!validEvidence(o.evidence))err('invalid_order');
-    if(!Number.isFinite(o.total)||!Number.isFinite(o.paid)||o.total<0||o.paid<0||o.paid>o.total)err('invalid_amount');
+    if(!orderStates.includes(o.status)||!paymentStates.includes(o.payment)||!shippingStates.includes(o.shipping)||!['shopify','noon','manual'].includes(o.platform)||!text(o.customer)||!text(o.product)||!text(o.notes)||!str(o.material)||!str(o.owner)||!(date(o.due)||(o.due===null&&raw.meta.mode==='real'))||!(date(o.createdAt)||(o.createdAt===null&&raw.meta.mode==='real'))||!['normal','high','urgent'].includes(o.priority)||!validEvidence(o.evidence))err('invalid_order');
+    const unknownAllowed=raw.meta.mode==='real'&&o.sourceRef;
+    if((!Number.isFinite(o.total)&&!(unknownAllowed&&o.total===null))||(!Number.isFinite(o.paid)&&!(unknownAllowed&&o.paid===null))||(Number.isFinite(o.total)&&o.total<0)||(Number.isFinite(o.paid)&&o.paid<0)||(Number.isFinite(o.total)&&Number.isFinite(o.paid)&&o.paid>o.total))err('invalid_amount');
     if(!str(o.externalId,120))err('invalid_order');
     const key=o.platform+'|'+o.externalId.toLowerCase();if(o.externalId&&external.has(key))err('duplicate_order');if(o.externalId)external.add(key);
   }
@@ -72,7 +76,7 @@ export function validateData(raw) {
     if(!channels.includes(t.channel)||!['open','waiting','resolved'].includes(t.status)||!text(t.name)||!text(t.subject)||!text(t.preview)||!str(t.owner)||!date(t.due)||!['normal','high','urgent'].includes(t.priority)||!validEvidence(t.evidence)||!Array.isArray(t.messages)||t.messages.length>1000)err('invalid_thread');
     for(const m of t.messages)if(!text(m.text)||!date(m.at)||!['in','note'].includes(m.direction))err('invalid_thread');
   }
-  for(const t of raw.tasks)if(!taskStates.includes(t.status)||!text(t.title)||!str(t.owner)||!date(t.due)||!['normal','high','urgent'].includes(t.priority)||!validEvidence(t.evidence))err('invalid_task');
+  for(const t of raw.tasks)if(!taskStates.includes(t.status)||!text(t.title)||!str(t.owner)||!(date(t.due)||(t.due===null&&raw.meta.mode==='real'))||!['normal','high','urgent'].includes(t.priority)||!validEvidence(t.evidence))err('invalid_task');
   for(const d of raw.drafts)if(!draftStates.includes(d.status)||!channels.includes(d.channel)||!['message','quote','store','publish'].includes(d.type)||!['ar','en'].includes(d.language)||!text(d.title)||!text(d.recipient)||!str(d.text)||!d.text.trim()||!Number.isInteger(d.revision)||d.revision<1||!date(d.createdAt)||!date(d.updatedAt)||(['approved','rejected'].includes(d.status)&&(!d.decision||d.decision.revision!==d.revision||!date(d.decision.at))))err('invalid_draft');
   for(const key of ['threads','tasks','drafts'])for(const row of raw[key]){
     if(row.orderId&&(!oids.has(row.orderId)||raw.orders.find(o=>o.id===row.orderId).brand!==row.brand))err('invalid_link');
