@@ -103,3 +103,12 @@ Keep this opt-out until a supported Vercel application is deliberately added, or
 disconnect the legacy projects in Vercel. Deploy the Streamlit dashboard only to
 an approved host after completing the authentication and integrity acceptance
 steps linked above.
+
+
+## Mobile operations workspace · React + Vite
+
+The bilingual mobile-first workspace is in [apps/operations](apps/operations). It adds private cloud records, uploads, follow-ups and revision-specific approvals without modifying the existing Python verification engine, OIDC role policy or Sheets integrations.
+
+[Private hosted workspace](https://beyond-operations-zaian.zo698.chatgpt.site) · [Architecture and current limits](apps/operations/docs/ARCHITECTURE_AR.md).
+
+Start locally with Node.js 24: `cd apps/operations`, `npm ci`, `npm start`. Local SQLite is separate from hosted D1. For one shared record set across phone and desktop, open the hosted URL on both. Model execution and external messaging/commerce integrations are not connected in this release.
